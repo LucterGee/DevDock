@@ -199,3 +199,37 @@ test('reorderRoutes 按传入顺序重排并持久化', async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+
+test('新增路由时拒绝重复路径', () => {
+  const { runtime } = setup();
+  seed(runtime);
+  const existing = runtime.overview().routes[0].path;
+  assert.throws(
+    () => runtime.upsertRoute({ path: existing, kind: 'proxy', targets: [{ id: 't1', proxyPass: 'http://127.0.0.1:1' }], activeTargetId: 't1' }),
+    /已存在/
+  );
+  assert.equal(runtime.overview().routes.length, 2);
+});
+
+test('编辑路由时保留自身路径不算重复', () => {
+  const { runtime } = setup();
+  seed(runtime);
+  const route = runtime.overview().routes[0];
+  const saved = runtime.upsertRoute({ ...route, note: '改个备注' });
+  assert.equal(saved.note, '改个备注');
+  assert.equal(runtime.overview().routes.length, 2);
+});
+
+test('导入时拒绝重复路径', () => {
+  const { runtime } = setup();
+  const result = runtime.importPayload({
+    format: 'devdock-nginx',
+    version: 1,
+    routes: [
+      { path: '/dup', targets: [{ id: 'a', proxyPass: 'http://127.0.0.1:1' }] },
+      { path: '/dup', targets: [{ id: 'b', proxyPass: 'http://127.0.0.1:2' }] },
+    ],
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /重复路径/);
+});

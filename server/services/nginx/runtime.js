@@ -52,6 +52,15 @@ const createNginxRuntime = (options = {}) => {
     const routes = Array.isArray(current.routes) ? current.routes : [];
     if (!route.id) route = { ...route, id: makeRouteId(current, route) };
     const index = routes.findIndex((item) => item.id === route.id);
+
+    // nginx 不允许两条 location 使用同一路径，重复时直接拒绝，
+    // 否则会先落库、再由 nginx 报 duplicate location
+    const path = String(route.path || '').trim();
+    const duplicated = routes.find((item) => item.id !== route.id && String(item.path || '').trim() === path);
+    if (duplicated) {
+      throw new Error(`路径「${path}」已存在（路由 ${duplicated.id}），不能重复添加`);
+    }
+
     if (index >= 0) routes[index] = { ...routes[index], ...route };
     else routes.push(route);
     save({ ...current, routes });
@@ -148,9 +157,13 @@ const createNginxRuntime = (options = {}) => {
       return 'settings 字段必须是对象';
     }
 
+    const seenPaths = new Set();
     for (const route of payload.routes) {
       if (!route || typeof route !== 'object') return '存在无效的路由条目';
       if (typeof route.path !== 'string' || !route.path.trim()) return '存在缺少 path 的路由条目';
+      const path = route.path.trim();
+      if (seenPaths.has(path)) return '存在重复路径：' + path;
+      seenPaths.add(path);
       if (!Array.isArray(route.targets)) return '路由 ' + route.path + ' 缺少 targets 数组';
       for (const target of route.targets) {
         if (!target || typeof target.proxyPass !== 'string') return '路由 ' + route.path + ' 存在缺少 proxyPass 的目标';
