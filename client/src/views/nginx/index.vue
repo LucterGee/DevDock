@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Braces, Download, FileCode, FolderOpen, Pencil, Plus, Play, RotateCw, Save, Search, Settings, ShieldCheck, Square, Trash2, Upload, X } from 'lucide-vue-next'
+import { Braces, Download, FileCode, FolderOpen, Pencil, Plus, Play, RotateCw, Search, Settings, ShieldCheck, Square, Trash2, Upload, X } from 'lucide-vue-next'
 import { ensureHomeDir, toDisplayPath } from '../../utils/pathDisplay'
 import { socket } from '../../utils/socket'
 import { useEscapeKey } from '../../utils/useEscapeKey'
@@ -170,11 +170,21 @@ const select = (id: string) => {
   addingTarget.value = false
 }
 
-const saveRoute = () => run(async () => {
-  if (!selected.value) return
-  const saved = await nginxCall<NginxRoute>('nginx:route:save', { route: { ...selected.value, note: noteDraft.value } })
+// 回车等同失焦，交给 blur 统一保存
+const commitNote = (event: KeyboardEvent) => {
+  const target = event.target as HTMLInputElement | null
+  target?.blur()
+}
+
+// 备注失焦时自动保存；内容没变就不写，避免多余的一次 nginx 重载
+const saveNote = () => run(async () => {
+  const route = selected.value
+  if (!route) return
+  if (noteDraft.value === (route.note || '')) return
+  const saved = await nginxCall<NginxRoute>('nginx:route:save', { route: { ...route, note: noteDraft.value } })
   replaceRoute(saved)
-  noteDraft.value = saved.note || ''
+  // 保存期间可能已切到别的路由，别把新路由的草稿改回旧值
+  if (selectedId.value === saved.id) noteDraft.value = saved.note || ''
 })
 
 const removeRoute = () => run(async () => {
@@ -598,18 +608,13 @@ onUnmounted(() => {
               >
                 <Pencil class="h-3.5 w-3.5" />编辑
               </button>
-              <button
-                class="flex shrink-0 items-center gap-1.5 rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-                :disabled="busy"
-                @click="saveRoute"
-              >
-                <Save class="h-3.5 w-3.5" />保存
-              </button>
             </div>
             <label class="block text-xs text-gray-400">备注
               <input
                 v-model="noteDraft"
                 class="mt-1 block w-full rounded border border-gray-700 bg-surface px-2 py-1.5 text-sm text-gray-100 placeholder:text-gray-500 focus:border-blue-500 focus:outline-none"
+                @blur="saveNote"
+                @keydown.enter="commitNote"
               />
             </label>
           </div>
