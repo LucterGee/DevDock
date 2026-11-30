@@ -24,6 +24,11 @@ const {
   getTerminalPresets,
   resolveTerminalCandidates,
 } = require('./utils/terminalLauncher');
+const {
+  DEV_SERVER_CONFIG_KEY,
+  normalizeDevServerConfig,
+  buildBlockBrowserEnv
+} = require('./utils/devServerEnv');
 const { createWeeklyReportRuntime } = require('./services/weeklyReport/runtime');
 const { createNginxRuntime } = require('./services/nginx/runtime');
 const { discoverAuthors, collectActivity, runGit } = require('./services/weeklyReport/gitActivity');
@@ -527,17 +532,19 @@ if ($folder) { $folder.Self.Path }
     console.log(`   命令: ${cmd} ${spawnArgs.join(' ')}`);
 
     // 构建 spawn 选项
-    // 不切换 Node 版本时不传 env，让子进程自然继承父进程环境
-    // 避免 { ...process.env } 展开后丢失 Windows 大小写不敏感特性
-    // 这对 webpack-dev-server 的 HMR WebSocket 正常工作很重要
+    // 不切换 Node 版本、也不屏蔽浏览器时，不传 env，让子进程自然继承父进程环境
     const spawnOpts = {
       cwd: projectPath,
       shell: true,
       detached: process.platform !== 'win32',
       stdio: 'pipe'
     };
-    if (customEnv) {
-      spawnOpts.env = customEnv;
+    const devServerConfig = normalizeDevServerConfig(readConfigFile()[DEV_SERVER_CONFIG_KEY]);
+    const childEnv = devServerConfig.blockBrowserOpen
+      ? buildBlockBrowserEnv(customEnv || process.env)
+      : customEnv;
+    if (childEnv) {
+      spawnOpts.env = childEnv;
     }
 
     const child = spawn(cmd, spawnArgs, spawnOpts);
@@ -1023,6 +1030,8 @@ if ($folder) { $folder.Self.Path }
       normalizedValue = normalizeWechatDevtoolsConfig(value);
     } else if (key === TERMINAL_CONFIG_KEY) {
       normalizedValue = normalizeTerminalConfig(value);
+    } else if (key === DEV_SERVER_CONFIG_KEY) {
+      normalizedValue = normalizeDevServerConfig(value);
     } else if (key === AI_CONFIG_LIST_KEY) {
       normalizedValue = sealAiConfigList(value, allData[AI_CONFIG_LIST_KEY]);
     }

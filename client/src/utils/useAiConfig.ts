@@ -14,6 +14,7 @@ const STORAGE_KEY_WECHAT_DEVTOOLS = 'wechat_devtools_config';
 const STORAGE_KEY_TERMINAL = 'terminal_config';
 const STORAGE_KEY_EDITOR = 'editor_config';
 const STORAGE_KEY_COUNTDOWN_REMINDER = 'countdown_reminder_config';
+const STORAGE_KEY_DEV_SERVER = 'dev_server_config';
 
 const DEFAULT_CONFIG: any = {
   id: 'default',
@@ -54,6 +55,8 @@ const terminalConfig = ref({
 const countdownReminderConfig = ref<CountdownReminderConfig>({
   ...DEFAULT_COUNTDOWN_REMINDER_CONFIG
 });
+// dev 脚本默认不弹浏览器
+const devServerConfig = ref({ blockBrowserOpen: true });
 const isLoaded = ref(false); // 标记是否加载完成
 
 // 🔄 初始化：从后端加载数据
@@ -109,6 +112,12 @@ const init = () => {
     countdownReminderConfig.value = normalizeCountdownReminderConfig(data);
   });
 
+  socket.emit('config:load', STORAGE_KEY_DEV_SERVER, (data: any) => {
+    if (data && typeof data === 'object') {
+      devServerConfig.value = { blockBrowserOpen: data.blockBrowserOpen !== false };
+    }
+  });
+
   socket.emit('config:load', STORAGE_KEY_TERMINAL, (data: any) => {
     if (data && typeof data === 'object') {
       terminalConfig.value = {
@@ -158,6 +167,12 @@ watch(editorConfig, (newVal) => {
 watch(terminalConfig, (newVal) => {
   if (isLoaded.value) {
     socket.emit('config:save', { key: STORAGE_KEY_TERMINAL, value: newVal });
+  }
+}, { deep: true });
+
+watch(devServerConfig, (newVal) => {
+  if (isLoaded.value) {
+    socket.emit('config:save', { key: STORAGE_KEY_DEV_SERVER, value: newVal });
   }
 }, { deep: true });
 
@@ -212,6 +227,7 @@ export function useAiConfig() {
     wechatDevtoolsConfig,
     editorConfig,
     terminalConfig,
+    devServerConfig,
     countdownReminderConfig,
     getSceneConfig,
     addConfig,

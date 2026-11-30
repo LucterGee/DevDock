@@ -354,6 +354,17 @@
                 </div>
 
                 <div class="p-4 border border-gray-700 rounded-lg bg-surface-raised">
+                  <label class="flex items-center gap-3 text-sm text-gray-300 cursor-pointer">
+                    <input
+                      v-model="devServerConfig.blockBrowserOpen"
+                      type="checkbox"
+                      class="w-4 h-4 bg-gray-700 border-gray-600 rounded text-blue-500 focus:ring-0"
+                    >
+                    启动脚本时不自动打开浏览器
+                  </label>
+                </div>
+
+                <div class="p-4 border border-gray-700 rounded-lg bg-surface-raised">
                   <label class="block mb-2 text-sm font-medium text-gray-100">打开终端</label>
                   <select
                     :value="activeTerminalConfig.preset"
@@ -696,6 +707,7 @@ const {
   wechatDevtoolsConfig,
   editorConfig,
   terminalConfig,
+  devServerConfig,
   countdownReminderConfig,
   addConfig,
   updateConfig,
