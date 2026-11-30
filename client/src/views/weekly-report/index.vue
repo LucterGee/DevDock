@@ -14,6 +14,8 @@ type HistoryReport = { id: string; createdAt: string; startDate?: string; endDat
 const repositories = ref<Repository[]>([])
 const identities = ref<Identity[]>([])
 const selectedIdentities = ref<string[]>([])
+// 后端已保存的作者（含邮箱），用于在重新保存时保留扫不到的作者信息
+const savedIdentities = ref<Identity[]>([])
 const activity = ref<Activity>({ commits: [], errors: [] })
 const selectedCommits = ref<Set<string>>(new Set())
 const reportMarkdown = ref('')
@@ -50,6 +52,7 @@ const loadRepositories = async () => {
   repositories.value = await emitRequest<Repository[]>('weekly-report:repositories:list')
   const result = await emitRequest<{ selected: Identity[]; candidates: Identity[] }>('weekly-report:identities:list')
   identities.value = result.candidates
+  savedIdentities.value = result.selected
   selectedIdentities.value = result.selected.map((identity) => identity.name)
   history.value = await emitRequest<HistoryReport[]>('weekly-report:history:list')
 }
@@ -92,13 +95,19 @@ const removeRepository = async (repository: Repository) => {
 }
 
 const saveIdentities = async () => {
-  const selected = identities.value.filter((identity) => selectedIdentities.value.includes(identity.name))
-  await emitRequest('weekly-report:identities:save', { identities: selected })
+  const emailsOf = (name: string) =>
+    identities.value.find((item) => item.name === name)?.emails
+    || savedIdentities.value.find((item) => item.name === name)?.emails
+    || []
+  const selected = selectedIdentities.value.map((name) => ({ name, emails: emailsOf(name) }))
+  savedIdentities.value = await emitRequest<Identity[]>('weekly-report:identities:save', { identities: selected })
 }
 
 const collect = async () => {
   loading.value = true
   try {
+    // 采集用的是后端保存的作者名，不先落库就会拿旧作者采集
+    await saveIdentities()
     activity.value = await emitRequest<Activity>('weekly-report:activity:collect', dates.value)
     selectedCommits.value = new Set(activity.value.commits.map((commit) => commit.hash))
   } catch (error: any) { window.$toast?.warning?.(error.message) }
@@ -114,12 +123,13 @@ const QUICK_RANGES = [
   { label: '近30天', offset: 29 },
 ]
 
-// 只改日期区间，不触发采集与生成
-const applyQuickRange = (offset: number) => {
+// 改日期区间后立即采集，与「上次汇报至今」保持一致
+const applyQuickRange = async (offset: number) => {
   const end = new Date()
   const start = new Date()
   start.setDate(start.getDate() - offset)
   dates.value = { startDate: toDateInput(start), endDate: toDateInput(end) }
+  await collect()
 }
 
 // 以上次汇报的结束日期为起点，到今天为止，并立即采集
