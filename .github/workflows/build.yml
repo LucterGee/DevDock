@@ -72,8 +72,11 @@ jobs:
           "$BIN" -v
 
       # 8. 执行打包 (关键修复：跳过 Mac 签名)
+      # --publish never：package.json 里配了 publish 目标，加上 GH_TOKEN 后
+      # electron-builder 会在 tag 上自动发一个 draft 版本；
+      # 发布统一交给下面的 release job，避免留下多余的草稿
       - name: Build Electron App
-        run: npm run dist
+        run: npm run dist -- --publish never
         env:
           APP_VERSION: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
