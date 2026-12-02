@@ -1108,6 +1108,8 @@ if ($folder) { $folder.Self.Path }
     weeklyCallback(callback, () => weeklyReportRuntime.reports.getReport(id)));
   socket.on('weekly-report:history:save', ({ report } = {}, callback) =>
     weeklyCallback(callback, () => weeklyReportRuntime.reports.saveReport(report)));
+  socket.on('weekly-report:history:remove', ({ id } = {}, callback) =>
+    weeklyCallback(callback, () => weeklyReportRuntime.reports.removeReport(id)));
 
   socket.on('notification:show', ({ title, body } = {}, callback = () => {}) => {
     try {

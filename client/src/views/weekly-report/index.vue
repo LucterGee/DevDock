@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { isImeComposing } from '../../utils/ime';
+import MarkdownIt from 'markdown-it'
 import { socket } from '../../utils/socket'
 import { useAiConfig } from '../../utils/useAiConfig'
-import { ChevronDown, X } from 'lucide-vue-next'
+import { ChevronDown, FolderGit2, History } from 'lucide-vue-next'
+import WeeklyReportRepos from '../../components/WeeklyReportRepos.vue'
+import WeeklyReportHistory from '../../components/WeeklyReportHistory.vue'
 import { defaultDateRange, groupCommits, toggleCommitSelection, toDateInput, type WeeklyReportCommit } from '../../utils/weeklyReport'
 
 type Repository = { id: string; name: string; path: string; enabled: boolean }
 type Identity = { name: string; emails: string[] }
 type Activity = { commits: WeeklyReportCommit[]; errors: Array<{ repositoryId: string; message: string }> }
-type HistoryReport = { id: string; createdAt: string; startDate?: string; endDate?: string; markdown: string }
+type HistoryReport = {
+  id: string
+  createdAt: string
+  startDate?: string
+  endDate?: string
+  title: string
+  meta?: { authorNames: string[]; commitCount: number; repositories: string[] }
+}
 
 const repositories = ref<Repository[]>([])
 const identities = ref<Identity[]>([])
@@ -25,8 +34,14 @@ const loading = ref(false)
 const generating = ref(false)
 const { getSceneConfig } = useAiConfig()
 const dates = ref(defaultDateRange())
+const showRepos = ref(false)
+const showHistory = ref(false)
+
+const md = new MarkdownIt({ linkify: true })
+const renderedReport = computed(() => (reportMarkdown.value ? md.render(reportMarkdown.value) : ''))
 
 const grouped = computed(() => groupCommits(activity.value.commits))
+const hasCommits = computed(() => Object.keys(grouped.value).length > 0)
 const selectedCount = computed(() => selectedCommits.value.size)
 
 // 最后一次汇报的结束日期；没有可用的历史区间时不显示快捷入口
@@ -48,13 +63,14 @@ const identityOptions = computed(() => {
   return [...identities.value, ...missing].sort((a, b) => a.name.localeCompare(b.name))
 })
 
-const loadRepositories = async () => {
+// keepSelection：导入或移除仓库后重新拉取时，不要覆盖用户在弹窗里刚勾选的作者
+const loadRepositories = async ({ keepSelection = false } = {}) => {
   repositories.value = await emitRequest<Repository[]>('weekly-report:repositories:list')
   const result = await emitRequest<{ selected: Identity[]; candidates: Identity[] }>('weekly-report:identities:list')
   identities.value = result.candidates
   savedIdentities.value = result.selected
-  selectedIdentities.value = result.selected.map((identity) => identity.name)
-  history.value = await emitRequest<HistoryReport[]>('weekly-report:history:list')
+  if (!keepSelection) selectedIdentities.value = result.selected.map((identity) => identity.name)
+  await refreshHistory()
 }
 
 const selectRootPath = () => {
@@ -62,16 +78,12 @@ const selectRootPath = () => {
     if (result?.success && result.path) rootPath.value = result.path
   })
 }
-const onRootPathEnter = (event) => {
-  if (isImeComposing(event)) return;
-  importRoot();
-};
 const importRoot = async () => {
   if (!rootPath.value.trim()) return
   try {
     await emitRequest('weekly-report:repositories:import-root', { rootPath: rootPath.value.trim() })
     rootPath.value = ''
-    await loadRepositories()
+    await loadRepositories({ keepSelection: true })
   } catch (error: any) { window.$toast?.warning?.(error.message) }
 }
 
@@ -90,7 +102,7 @@ const removeRepository = async (repository: Repository) => {
   if (!ok) return
   try {
     await emitRequest('weekly-report:repositories:remove', { id: repository.id })
-    await loadRepositories()
+    await loadRepositories({ keepSelection: true })
   } catch (error: any) { window.$toast?.warning?.(error.message) }
 }
 
@@ -174,6 +186,7 @@ const generate = async () => {
       systemPrompt: '你是工作汇报助手。只根据 Git 活动事实生成简洁中文 Markdown 工作汇报，按项目归类，避免夸大和重复。'
     })
     reportMarkdown.value = result
+    await saveGeneratedReport(result)
   } catch (error: any) { window.$toast?.error?.(error.message) }
   finally { generating.value = false }
 }
@@ -184,15 +197,21 @@ const copyReport = async () => {
   window.$toast?.success?.('汇报已复制')
 }
 
-const saveReport = async () => {
-  if (!reportMarkdown.value) return
-  await emitRequest('weekly-report:history:save', { report: { ...dates.value, markdown: reportMarkdown.value } })
+const refreshHistory = async () => {
   history.value = await emitRequest<HistoryReport[]>('weekly-report:history:list')
 }
 
-const loadHistory = async (id: string) => {
-  const report = await emitRequest<{ markdown: string }>('weekly-report:history:get', { id })
-  if (report) reportMarkdown.value = report.markdown
+// 生成成功即落库，汇报内容只读，不存在二次编辑
+const saveGeneratedReport = async (markdown: string) => {
+  try {
+    await emitRequest('weekly-report:history:save', { report: { ...dates.value, markdown } })
+    await refreshHistory()
+  } catch (error: any) { window.$toast?.warning?.(error.message) }
+}
+
+const loadHistoryReport = (report: { markdown: string }) => {
+  reportMarkdown.value = report.markdown
+  showHistory.value = false
 }
 
 onMounted(() => { loadRepositories().catch((error) => window.$toast?.warning?.(error.message)) })
@@ -200,9 +219,17 @@ onMounted(() => { loadRepositories().catch((error) => window.$toast?.warning?.(e
 
 <template>
   <div class="min-h-screen bg-gray-900 text-gray-100">
-    <header class="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-gray-700 bg-gray-800 px-4 py-3">
+    <header class="sticky top-0 z-10 flex h-[83px] items-center justify-between gap-4 border-b border-gray-700 bg-gray-800 px-4 shadow-lg">
       <h1 class="text-lg font-bold text-blue-400">工作汇报</h1>
-      <button class="rounded bg-gray-700 px-3 py-2 text-sm text-gray-100 transition hover:bg-gray-600" @click="$router.push('/dashboard')">返回项目</button>
+      <div class="flex items-center gap-2">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover" @click="showRepos = true">
+          <FolderGit2 class="h-3.5 w-3.5" />Git 仓库管理
+        </button>
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover" @click="showHistory = true">
+          <History class="h-3.5 w-3.5" />历史汇报
+        </button>
+        <button class="rounded bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500" @click="$router.push('/dashboard')">返回项目</button>
+      </div>
     </header>
 
     <div class="flex flex-wrap items-end gap-3 border-b border-gray-700 bg-gray-800 px-4 py-3">
@@ -219,112 +246,89 @@ onMounted(() => { loadRepositories().catch((error) => window.$toast?.warning?.(e
           class="rounded border border-gray-600 px-2 py-1.5 text-xs text-gray-300 transition hover:border-blue-500 hover:text-blue-400"
           @click="applyQuickRange(range.offset)"
         >{{ range.label }}</button>
+        <button
+          v-if="lastReportEndDate"
+          class="rounded border border-gray-600 px-2 py-1.5 text-xs text-gray-300 transition hover:border-blue-500 hover:text-blue-400"
+          @click="applyLastReportRange"
+        >上次汇报至今</button>
       </div>
-      <button
-        v-if="lastReportEndDate"
-        class="rounded border border-blue-600/50 bg-blue-600/10 px-3 py-2 text-xs font-medium text-blue-400 transition hover:bg-blue-600/20"
-        @click="applyLastReportRange"
-      >上次汇报至今</button>
       <button class="ml-auto rounded bg-gray-700 px-4 py-2 text-sm text-gray-100 transition hover:bg-gray-600 disabled:opacity-50" :disabled="loading" @click="collect">{{ loading ? '采集中…' : '刷新活动' }}</button>
       <button class="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50" :disabled="generating || !activity.commits.length" @click="generate">{{ generating ? '生成中…' : `生成汇报 (${selectedCount})` }}</button>
     </div>
 
-    <main class="grid gap-4 p-4 lg:grid-cols-[320px_1fr]">
-      <aside class="space-y-4">
-        <section class="rounded border border-gray-700 bg-gray-800 p-4">
-          <h2 class="mb-3 text-sm font-semibold">Git 仓库</h2>
-          <div class="mb-3 flex gap-2">
-            <input v-model="rootPath" class="min-w-0 flex-1 rounded border border-gray-600 bg-gray-900 px-2 py-1.5 text-xs text-gray-100" placeholder="扫描根目录" @keydown.enter="onRootPathEnter" />
-            <button class="shrink-0 rounded border border-gray-600 px-3 text-xs text-gray-300 transition hover:border-blue-500 hover:text-blue-400" @click="selectRootPath">选择</button>
-            <button class="rounded bg-blue-600 px-3 text-xs font-medium text-white transition hover:bg-blue-500" @click="importRoot">导入</button>
+    <main class="space-y-4 p-4">
+      <div v-if="activity.errors.length" class="rounded border border-yellow-700/50 bg-yellow-900/20 p-3 text-xs text-yellow-300">部分仓库采集失败：{{ activity.errors.map((error) => error.message).join('；') }}</div>
+
+      <section v-if="hasCommits" class="space-y-2">
+        <h2 class="text-sm font-semibold">修改记录</h2>
+        <div v-for="(commits, name) in grouped" :key="name" class="rounded border border-gray-700 bg-gray-800">
+          <div
+            class="flex cursor-pointer select-none items-center gap-2 px-3 py-2 transition hover:bg-gray-700/30"
+            @click="toggleRepo(String(name))"
+          >
+            <input
+              type="checkbox"
+              class="shrink-0"
+              :checked="repoAllSelected(commits)"
+              @click.stop
+              @change="toggleRepoSelection(commits)"
+            />
+            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-blue-300" :title="String(name)">{{ name }}</span>
+            <span class="shrink-0 font-mono text-[11px] text-gray-500">{{ repoSelectedCount(commits) }}/{{ commits.length }}</span>
+            <ChevronDown
+              class="h-4 w-4 shrink-0 text-gray-500 transition-transform"
+              :class="isRepoOpen(String(name)) ? 'rotate-180' : ''"
+            />
           </div>
-          <div class="max-h-64 overflow-y-auto overscroll-contain">
-            <div v-for="repository in repositories" :key="repository.id" class="flex items-center gap-2 border-t border-gray-700 py-1.5 text-sm">
-              <input type="checkbox" class="shrink-0" :checked="repository.enabled" @change="toggleRepository(repository)" />
-              <span class="min-w-0 flex-1 truncate" :title="repository.path">{{ repository.name }}</span>
-              <button
-                class="shrink-0 rounded p-1 text-gray-500 transition hover:bg-gray-700 hover:text-red-400"
-                title="移除"
-                @click="removeRepository(repository)"
-              ><X class="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </section>
 
-        <section class="rounded border border-gray-700 bg-gray-800 p-4">
-          <h2 class="mb-3 text-sm font-semibold">本人作者名</h2>
-          <label v-for="identity in identityOptions" :key="identity.name" class="mb-2 flex items-start gap-2 text-sm">
-            <input v-model="selectedIdentities" type="checkbox" :value="identity.name" class="mt-1 shrink-0" />
-            <span class="min-w-0 flex-1">
-              <span class="block truncate" :title="identity.name">{{ identity.name }}</span>
-              <span class="block truncate text-[10px] text-gray-500" :title="identity.emails.join('\n')">{{ identity.emails.join(', ') }}</span>
-            </span>
-          </label>
-        </section>
-
-        <section v-if="history.length" class="rounded border border-gray-700 bg-gray-800 p-4">
-          <h2 class="mb-2 text-sm font-semibold">历史汇报</h2>
-          <div v-for="report in history" :key="report.id" class="flex items-center justify-between gap-2 border-t border-gray-700 py-2">
-            <div class="min-w-0">
-              <div class="text-xs text-gray-200">{{ report.createdAt.slice(0, 10) }}</div>
-              <div v-if="report.startDate && report.endDate" class="text-[10px] text-gray-500">{{ report.startDate }} ~ {{ report.endDate }}</div>
-            </div>
-            <button class="shrink-0 rounded border border-gray-600 px-2 py-0.5 text-[11px] text-gray-300 transition hover:bg-gray-700" @click="loadHistory(report.id)">载入</button>
-          </div>
-        </section>
-      </aside>
-
-      <section class="space-y-4">
-        <div v-if="activity.errors.length" class="rounded border border-yellow-700/50 bg-yellow-900/20 p-3 text-xs text-yellow-300">部分仓库采集失败：{{ activity.errors.map((error) => error.message).join('；') }}</div>
-
-        <div class="space-y-2">
-          <div v-for="(commits, name) in grouped" :key="name" class="rounded border border-gray-700 bg-gray-800">
-            <div
-              class="flex cursor-pointer select-none items-center gap-2 px-3 py-2 transition hover:bg-gray-700/30"
-              @click="toggleRepo(String(name))"
+          <div v-show="isRepoOpen(String(name))" class="border-t border-gray-700/60">
+            <label
+              v-for="commit in commits"
+              :key="commit.hash"
+              class="flex gap-2 border-t border-gray-700/40 px-3 py-2 text-sm first:border-t-0"
             >
-              <input
-                type="checkbox"
-                class="shrink-0"
-                :checked="repoAllSelected(commits)"
-                @click.stop
-                @change="toggleRepoSelection(commits)"
-              />
-              <span class="min-w-0 flex-1 truncate text-sm font-semibold text-blue-300" :title="String(name)">{{ name }}</span>
-              <span class="shrink-0 font-mono text-[11px] text-gray-500">{{ repoSelectedCount(commits) }}/{{ commits.length }}</span>
-              <ChevronDown
-                class="h-4 w-4 shrink-0 text-gray-500 transition-transform"
-                :class="isRepoOpen(String(name)) ? 'rotate-180' : ''"
-              />
-            </div>
-
-            <div v-show="isRepoOpen(String(name))" class="border-t border-gray-700/60">
-              <label
-                v-for="commit in commits"
-                :key="commit.hash"
-                class="flex gap-2 border-t border-gray-700/40 px-3 py-2 text-sm first:border-t-0"
-              >
-                <input type="checkbox" class="mt-1 shrink-0" :checked="selectedCommits.has(commit.hash)" @change="toggleCommit(commit.hash)" />
-                <span class="min-w-0">
-                  <span class="block">{{ commit.subject }}</span>
-                  <span class="block truncate text-[10px] text-gray-500">{{ commit.hash.slice(0, 7) }} · {{ commit.authoredAt }}</span>
-                </span>
-              </label>
-            </div>
+              <input type="checkbox" class="mt-1 shrink-0" :checked="selectedCommits.has(commit.hash)" @change="toggleCommit(commit.hash)" />
+              <span class="min-w-0">
+                <span class="block">{{ commit.subject }}</span>
+                <span class="block truncate text-[10px] text-gray-500">{{ commit.hash.slice(0, 7) }} · {{ commit.authoredAt }}</span>
+              </span>
+            </label>
           </div>
         </div>
+      </section>
 
-        <section class="rounded border border-gray-700 bg-gray-800 p-4">
-          <div class="mb-3 flex items-center justify-between">
-            <h2 class="text-sm font-semibold">汇报内容</h2>
-            <div class="flex gap-2">
-              <button class="rounded bg-gray-700 px-3 py-1 text-xs text-gray-100 transition hover:bg-gray-600" @click="copyReport">复制</button>
-              <button class="rounded bg-gray-700 px-3 py-1 text-xs text-gray-100 transition hover:bg-gray-600" @click="saveReport">保存历史</button>
-            </div>
-          </div>
-          <textarea v-model="reportMarkdown" class="min-h-[360px] w-full overscroll-contain rounded border border-gray-600 bg-gray-900 p-3 font-mono text-sm text-gray-100" placeholder="生成后可直接编辑…" />
-        </section>
+      <section class="rounded border border-gray-700 bg-gray-800 p-4">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 class="text-sm font-semibold">汇报内容</h2>
+          <button class="rounded bg-gray-700 px-3 py-1 text-xs text-gray-100 transition hover:bg-gray-600" @click="copyReport">复制</button>
+        </div>
+        <div
+          class="markdown-body min-h-[360px] overflow-auto overscroll-contain rounded border border-gray-600 bg-gray-900 p-4 text-sm text-gray-100"
+          v-html="renderedReport"
+        />
       </section>
     </main>
+
+    <WeeklyReportRepos
+      v-if="showRepos"
+      v-model:root-path="rootPath"
+      v-model:selected-identities="selectedIdentities"
+      :repositories="repositories"
+      :identity-options="identityOptions"
+      @close="showRepos = false"
+      @select-dir="selectRootPath"
+      @import="importRoot"
+      @toggle="toggleRepository"
+      @remove="removeRepository"
+    />
+
+    <WeeklyReportHistory
+      v-if="showHistory"
+      :reports="history"
+      @close="showHistory = false"
+      @load="loadHistoryReport"
+      @changed="refreshHistory"
+    />
   </div>
 </template>
+
