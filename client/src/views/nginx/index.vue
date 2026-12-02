@@ -492,7 +492,7 @@ onUnmounted(() => {
 
 <template>
   <div class="flex h-screen flex-col bg-surface text-gray-100">
-    <header class="flex items-center justify-between gap-4 border-b border-gray-700 bg-surface-raised px-4 py-3">
+    <header class="sticky top-0 z-10 flex h-[83px] items-center justify-between gap-4 border-b border-gray-700 bg-gray-800 px-4 shadow-lg">
       <div class="flex min-w-0 items-center gap-3">
         <span
           class="h-2 w-2 shrink-0 rounded-full"
@@ -502,26 +502,26 @@ onUnmounted(() => {
         <span class="text-xs text-gray-400">端口 {{ status?.port ?? '—' }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-2">
-        <button class="flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canTest" @click="runAction('nginx:validate')">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canTest" @click="runAction('nginx:validate')">
           <ShieldCheck class="h-3.5 w-3.5" />校验配置
         </button>
-        <button class="flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canReload" @click="runAction('nginx:reload')">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canReload" @click="runAction('nginx:reload')">
           <RotateCw class="h-3.5 w-3.5" />重载
         </button>
-        <button class="flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canStart" @click="runAction('nginx:start')">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canStart" @click="runAction('nginx:start')">
           <Play class="h-3.5 w-3.5" />启动
         </button>
-        <button class="flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canStop" @click="runAction('nginx:stop')">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy || !canStop" @click="runAction('nginx:stop')">
           <Square class="h-3.5 w-3.5" />停止
         </button>
-        <button class="relative flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy" @click="variablesOpen = true">
+        <button class="relative flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy" @click="variablesOpen = true">
           <Braces class="h-3.5 w-3.5" />变量
           <span v-if="missingVariables.length" class="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-blue-500" />
         </button>
-        <button class="flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy" @click="openHttpConfig">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy" @click="openHttpConfig">
           <FileCode class="h-3.5 w-3.5" />Nginx全局配置
         </button>
-        <button class="flex items-center gap-1.5 rounded bg-surface px-3 py-2 text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy" @click="openSettings">
+        <button class="flex items-center gap-1.5 rounded border border-gray-600 bg-surface px-3 py-[7px] text-xs text-gray-100 transition hover:bg-surface-hover disabled:opacity-50" :disabled="busy" @click="openSettings">
           <Settings class="h-3.5 w-3.5" />Nginx基础配置
         </button>
         <button class="rounded bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500" @click="$router.push('/dashboard')">返回项目</button>
